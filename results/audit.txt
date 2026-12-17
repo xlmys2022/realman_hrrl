@@ -1,0 +1,14 @@
+baseline Counter({'search_timeout': 212, 'insert_timeout': 62, 'success': 23, 'approach_timeout': 3})
+rpl Counter({'search_timeout': 211, 'insert_timeout': 54, 'success': 32, 'approach_timeout': 3})
+completed episodes 3088 partial steps 403 updates 100 gained/lost 9 0 exact paired p 0.00390625
+rfl Counter({'search_timeout': 214, 'insert_timeout': 61, 'success': 22, 'approach_timeout': 3})
+completed episodes 3047 partial steps 456 updates 100 gained/lost 2 3 exact paired p 1.0
+hrrl Counter({'search_timeout': 207, 'insert_timeout': 60, 'success': 30, 'approach_timeout': 3})
+completed episodes 3064 partial steps 293 updates 100 gained/lost 10 3 exact paired p 0.09228515625
+baseline_23.csv 136 success
+rpl_1.csv 155 success
+hrrl_23.csv 147 insert_timeout
+baseline_1.csv 172 insert_timeout
+rfl_1.csv 171 insert_timeout
+hrrl_1.csv 145 success
+All checks passed.

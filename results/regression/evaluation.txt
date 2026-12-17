@@ -1,0 +1,11 @@
+baseline identical CSV rows 300 identical actions 0
+rpl checkpoints loaded 13
+rpl identical CSV rows 300 identical actions 23299
+rfl checkpoints loaded 13
+rfl identical CSV rows 300 identical actions 23605
+hrrl checkpoints loaded 13
+hrrl identical CSV rows 300 identical actions 23517
+hrrl 20000: validation=0.160, elapsed=3.1s
+hrrl 20128: validation=0.180, elapsed=7.1s
+CPU resume matches archived policy, optimizer, sampler and RNG exactly.
+HRRL CPU resume 20000 -> 20128 OK

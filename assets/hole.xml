@@ -1,0 +1,73 @@
+<mujoco>
+  <asset>
+    <mesh name="sector" vertex="0.0129 -0.000633736362026 0 0.0129 -0.000633736362026 -0.07 0.0129 0.000633736362026 0 0.0129 0.000633736362026 -0.07 0.1 -0.00491268497695 0 0.1 -0.00491268497695 -0.07 0.1 0.00491268497695 0 0.1 0.00491268497695 -0.07" />
+  </asset>
+  <worldbody>
+    <body name="hole" mocap="true" pos=".45 0 .22">
+      <geom type="mesh" mesh="sector" euler="0 0 0" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.0981747704247" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.196349540849" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.294524311274" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.392699081699" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.490873852123" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.589048622548" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.687223392973" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.785398163397" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.883572933822" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 0.981747704247" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.07992247467" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.1780972451" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.27627201552" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.37444678595" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.47262155637" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.57079632679" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.66897109722" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.76714586764" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.86532063807" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 1.96349540849" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.06167017892" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.15984494934" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.25801971977" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.35619449019" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.45436926062" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.55254403104" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.65071880147" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.74889357189" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.84706834232" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 2.94524311274" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.04341788317" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.14159265359" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.23976742401" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.33794219444" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.43611696486" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.53429173529" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.63246650571" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.73064127614" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.82881604656" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 3.92699081699" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.02516558741" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.12334035784" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.22151512826" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.31968989869" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.41786466911" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.51603943954" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.61421420996" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.71238898038" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.81056375081" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 4.90873852123" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.00691329166" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.10508806208" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.20326283251" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.30143760293" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.39961237336" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.49778714378" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.59596191421" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.69413668463" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.79231145506" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.89048622548" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 5.98866099591" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 6.08683576633" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+      <geom type="mesh" mesh="sector" euler="0 0 6.18501053675" rgba=".18 .52 .56 1" priority="1" friction=".26 .001 .0001" solref=".002 1" solimp=".98 .999 .00005" />
+    </body>
+  </worldbody>
+</mujoco>

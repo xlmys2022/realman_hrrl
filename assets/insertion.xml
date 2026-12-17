@@ -1,0 +1,16 @@
+<mujoco model="RML63II peg insertion">
+  <include file="robot.xml"/>
+  <include file="hole.xml"/>
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <quality shadowsize="2048"/>
+    <map znear=".005"/>
+    <headlight ambient=".42 .42 .42" diffuse=".5 .5 .5"/>
+  </visual>
+  <worldbody>
+    <light pos=".3 -.5 1.4" dir="0 .35 -1" type="directional"/>
+    <geom type="plane" size="1 1 .05" rgba=".18 .21 .26 1"/>
+    <camera name="overview" pos="1.1 -1.35 .92" xyaxes=".86 .51 0 -.19 .32 .93" fovy="40"/>
+    <camera name="detail" pos=".60 -.35 .39" xyaxes=".92 .394 0 -.155 .36 .92" fovy="39"/>
+  </worldbody>
+</mujoco>

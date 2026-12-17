@@ -1,0 +1,3 @@
+b'NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2'
+Mean abs. RGB difference (out of 255) 0.0 fraction of pixels changed 0.0
+Max difference outside viewport rows 0
