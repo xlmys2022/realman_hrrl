@@ -11,7 +11,7 @@ from torch.utils.tensorboard import SummaryWriter
 from policy import Policy
 from ppo import Sampler, update, optimizer_for
 from controllers.residual import DIMS
-from settings import CONFIG, ROOT, TRAIN, PPO
+from settings import CONFIG, CONFIG_PATH, TRAIN, PPO
 from evaluate import evaluate, write_rows
 
 
@@ -44,7 +44,7 @@ def train(args):
     (folder / "config.json").write_text(
         json.dumps(dict(**cfg, device=device, target=args.steps, resume=args.resume), indent=2)
     )
-    (folder / "config.yaml").write_bytes((ROOT / "config.yaml").read_bytes())
+    (folder / "config.yaml").write_bytes(CONFIG_PATH.read_bytes())
     writer = SummaryWriter(str(folder / "tensorboard"))
     torch.manual_seed(seed)
     net = Policy(DIMS[mode]).to(device)

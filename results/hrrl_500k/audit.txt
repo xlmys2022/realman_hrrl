@@ -1,0 +1,6 @@
+step 200000 closed 3064 partial 293 outcomes Counter({'success': 1874, 'search_timeout': 1086, 'insert_timeout': 103, 'overload': 1})
+step 500000 closed 7739 partial 429 outcomes Counter({'success': 4911, 'search_timeout': 2583, 'insert_timeout': 244, 'overload': 1})
+restored checkpoint identical; updates 250
+insert_s both 72 gain 19 loss 18 neither 191 exact paired p 1.0
+success both 26 gain 16 loss 4 neither 254 exact paired p 0.01181793212890625
+common insertion cases 72 success before/after 26 32

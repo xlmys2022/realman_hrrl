@@ -1,0 +1,6 @@
+profile,mode,episodes,inserted,success,rate,gained,lost,search_timeout,insert_timeout,protection,peak_p95
+original,hrrl,160,49,22,0.1375,0,0,110,27,0,31.413825014009387
+half_lateral,hrrl,160,52,23,0.14375,4,3,107,29,0,30.79132660718286
+larger_residual,hrrl,160,47,24,0.15,3,1,112,23,0,38.434909084740596
+original,baseline,160,46,18,0.1125,0,0,113,28,0,27.54076835113295
+half_lateral,baseline,160,48,13,0.08125,0,5,111,35,0,24.479383138932267

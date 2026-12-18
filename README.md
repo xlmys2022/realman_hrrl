@@ -6,6 +6,10 @@
 
 本次使用一个训练种子，每个学习方法各完成 20 万个有效策略步。在相同的 300 个 Both 测试孔位上，Baseline、RPL、RFL、HRRL 分别成功 23、32、22、30 次。主要失败发生在搜孔阶段。[成功率与失败原因](results/comparison.png) 可与 [训练诊断](results/ppo.png) 对照阅读。
 
+**HRRL 续训实验**　[20 万步到 50 万步的对照报告](results/hrrl_500k/REPORT.md) · [训练和课程曲线](results/hrrl_500k/learning.png) · [阶段通过率](results/hrrl_500k/stages.png) · [50 万步模型](runs/hrrl/both/seed_0001_500k/checkpoints/final.pt)
+
+原参数续训后，HRRL 在相同 300 个 Both 案例上从 30 次成功提高到 42 次。另用同一模型在推理时将两类残差同时放大 1.5 倍，获得 55 次成功，接触力峰值的第 95 百分位也有所增加。该选项独立于正式配置。运行 `python -m tools.check_tuning --case 234` 可查看对应的归档动作回放。
+
 ![HRRL 插入回放](results/videos/hrrl_1.png)
 
 ## 快速开始
@@ -42,7 +46,7 @@ PYOPENGL_PLATFORM=egl MUJOCO_GL=egl python visualize.py --checkpoint "$MODEL" --
 
 ### 参数入口
 
-[config.yaml](config.yaml) 是唯一的可调参数表，所有入口都通过 [settings.py](settings.py) 按项目根目录读取。命令行提供的同名参数只对本次运行生效。没有显式指定训练设备时使用 CPU。正式实验使用 CUDA 和 12 个环境，两轮测速与选择依据见 [报告](REPORT.md)。
+[config.yaml](config.yaml) 是原始 1 倍残差的默认参数表，所有入口都通过 [settings.py](settings.py) 按项目根目录读取。命令行提供的同名参数只对本次运行生效。没有显式指定训练设备时使用 CPU。正式实验使用 CUDA 和 12 个环境，两轮测速与选择依据见 [报告](REPORT.md)。
 
 | 配置段 | 调整内容 | 读取位置 |
 |---|---|---|
@@ -55,6 +59,26 @@ PYOPENGL_PLATFORM=egl MUJOCO_GL=egl python visualize.py --checkpoint "$MODEL" --
 | training、evaluation、benchmark | 训练、验证、测试和测速的默认值 | 各命令入口 |
 
 修改 scene 后需要运行 `python -m tools.build_scene` 再启动程序。原始 CAD、关节限位和额定力矩保留在资产中。其余参数在下一次启动时生效。默认 YAML 对应本文所有数字。可用 `sha256sum -c results/regression/settings.sha256` 核对。新训练会在运行目录保存完整 YAML、实际命令参数 config.json，并在检查点中保存配置。重构前的模型仅带 config.json 对应的训练参数，回放时使用项目默认 YAML。
+
+### 从零训练 1.5 倍残差的 HRRL
+
+[config_1p5.yaml](config_1p5.yaml) 只将六个关节的力矩残差和角度反馈残差范围各放大至原值的 1.5 倍。训练和验证均按此范围执行。命令中的 HRRL_CONFIG 只对本次进程生效，原实验可继续使用默认配置。以下命令在 realman_hrrl 环境、项目根目录下运行。
+
+```bash
+unset PYTHONPATH
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+HRRL_CONFIG=config_1p5.yaml python -u train.py \
+    --mode hrrl --scenario both --seed 1 --steps 1000000 \
+    --envs 12 --device cuda --out runs/hrrl/both/seed_0001_1000k_x1p5
+```
+
+评估或回放新模型时指定同一配置，避免重复放大残差。续训也可将 HRRL_CONFIG 指向本次运行保存的 config.yaml 快照。
+
+```bash
+HRRL_CONFIG=config_1p5.yaml python evaluate.py \
+    --checkpoint runs/hrrl/both/seed_0001_1000k_x1p5/checkpoints/final.pt \
+    --episodes 300 --seed 90001 --out results/hrrl_1000k_x1p5/hrrl_both.csv
+```
 
 ### 从头训练
 

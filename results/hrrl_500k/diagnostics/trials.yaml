@@ -1,0 +1,10 @@
+# 只供冻结策略的参数诊断，不参与 50 万步训练和正式评估。
+# 验证流前 50 个孔位留给验证集，随后 160 个用于选参，必要时再用后 300 个复核。
+episodes: 160
+confirmation_episodes: 300
+profiles:
+  original: {}
+  # 横向力矩持续存在时，每次据此修正的位移减半，检查过冲和搜索范围的折衷。
+  half_lateral: {lateral_gain: 0.0125}
+  # 固定网络仅放大输出转换幅值，不改变保护限制、物理或任务。
+  larger_residual: {torque_factor: 1.5, angle_factor: 1.5}
