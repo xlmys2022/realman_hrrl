@@ -60,6 +60,49 @@ PYOPENGL_PLATFORM=egl MUJOCO_GL=egl python visualize.py --checkpoint "$MODEL" --
 
 修改 scene 后需要运行 `python -m tools.build_scene` 再启动程序。原始 CAD、关节限位和额定力矩保留在资产中。其余参数在下一次启动时生效。默认 YAML 对应本文所有数字。可用 `sha256sum -c results/regression/settings.sha256` 核对。新训练会在运行目录保存完整 YAML、实际命令参数 config.json，并在检查点中保存配置。重构前的模型仅带 config.json 对应的训练参数，回放时使用项目默认 YAML。
 
+### 搜孔 V4 冻结推理
+
+[config_1p5_search_v4.yaml](config_1p5_search_v4.yaml) 在 V3 上只增加 `task.search.entry_max_force`。连续 3 个周期内，每次反馈下沉都要超过 0.8 mm，且基座系竖直腕力绝对值都要小于 2 N。任一次不满足就重新计数。原有累计下沉阈值、阻挡和孔缘判据保持不变。未设置新参数的配置沿用旧逻辑。
+
+[对比结果](results/search_v4/summary.csv) 均使用冻结的 V1 权重。前 600 例沿用历史孔位，另取同一评估流的第 600 至 899 号孔位复核。仅在持续下沉单独触发转正时统计误触发，判定依据是离线回放时轴尖中心尚未越过孔口平面，详见[切换记录](results/search_v4/transitions.csv)。控制器不读取真实孔位。用以下命令复核前 300 例，加载旧权重时出现配置差异提示是预期行为。
+
+```bash
+HRRL_CONFIG=config_1p5_search_v4.yaml python evaluate.py \
+    --checkpoint runs/hrrl/both/seed_0001_1000k_x1p5/checkpoints/final.pt \
+    --scenario both --episodes 300 --seed 90001 --out results/search_v4/recheck.csv
+```
+
+### 搜孔 V3 冻结推理
+
+[config_1p5_search_v3.yaml](config_1p5_search_v3.yaml) 在原版 1.5 倍配置上只保留 V2 的持续下沉判据。横向力矩反馈位移限幅为 ±23 mm，1.04 s 后回扫并开始 10 mm 正弦横摆。两套旧权重均可直接评估，出现训练配置与当前配置不同的提示是预期行为。
+
+[冻结对比](results/search_v3/summary.csv) 中 policy 表示训练权重来源，controller 表示推理时的控制器。v1 为原版 1.5 倍模型，v2 为搜孔 V2 模型。结果文件名的前缀表示权重来源，both 和 holdout 分别对应评估流 90001 的前、后 300 例。以下示例使用原版权重复核前 300 例。
+
+```bash
+HRRL_CONFIG=config_1p5_search_v3.yaml python evaluate.py \
+    --checkpoint runs/hrrl/both/seed_0001_1000k_x1p5/checkpoints/final.pt \
+    --scenario both --episodes 300 --seed 90001 --out results/search_v3/recheck.csv
+```
+
+### 搜孔改进版 HRRL（1.5 倍残差）
+
+[config_1p5_search_v2.yaml](config_1p5_search_v2.yaml) 仅改动 `task.search`。前进 0.90 s 后叠加 12 mm 横向正弦摆动，回扫时相位连续。腕力矩引起的横向累计偏移限于 ±8 mm，以便扫过中心线。原阻挡和孔缘判据保留。若相对首次接触的下沉超过 1.5 mm，且连续 3 个周期每次下沉超过 0.8 mm，也转入对准。这里只用控制器已有的反馈位移。旧配置仍使用原来的搜索和转正逻辑。
+
+从项目根目录、已激活的 realman_hrrl 环境运行。新实验使用独立目录，评估直接读取训练保存的配置快照。
+
+```bash
+unset PYTHONPATH
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+RUN=runs/hrrl/both/seed_0001_1000k_x1p5_search_v2
+HRRL_CONFIG=config_1p5_search_v2.yaml python -u train.py \
+    --mode hrrl --scenario both --seed 1 --steps 1000000 \
+    --envs 12 --device cuda --out "$RUN"
+
+HRRL_CONFIG="$RUN/config.yaml" python evaluate.py \
+    --checkpoint "$RUN/checkpoints/final.pt" --scenario both \
+    --episodes 300 --seed 90001 --out results/search_v2/hrrl_both.csv
+```
+
 ### 从零训练 1.5 倍残差的 HRRL
 
 [config_1p5.yaml](config_1p5.yaml) 只将六个关节的力矩残差和角度反馈残差范围各放大至原值的 1.5 倍。训练和验证均按此范围执行。命令中的 HRRL_CONFIG 只对本次进程生效，原实验可继续使用默认配置。以下命令在 realman_hrrl 环境、项目根目录下运行。
@@ -214,3 +257,14 @@ Actor 与 Critic 接收相同的 12 维输入，分别为相对首次接触的 F
 共享单层 64 单元 LSTM。Actor 和 Critic 分别有两个 64 单元 tanh 隐层。正交初始化增益 √2，Actor 输出层置零。前 50 回合强制零残差，只用价值损失更新 Critic 与共享编码器。训练策略为高斯分布，初始标准差 0.15，采样后经 tanh 映射到物理幅值。保存原始样本计算 PPO 比值，固定变换的 Jacobian 相消。熵项在变换前计算。
 
 Adam 学习率 0.0003，ε = 1e-5。γ = 0.99，GAE λ = 0.95，clip = 0.2，价值权重 0.5，熵权重 0.0002，梯度范数上限 0.5。一次更新在所有环境合计采集最多 2,048 个有效决策，临近评估边界缩短。连续序列最长 32 步，每批 16 条序列，更新 4 轮。仅打乱序列次序，屏蔽填充位置。非干预阶段冻结循环记忆，回合结束后清零。任务截止视为终止，采样批边界使用后继价值自举。
+
+## V1 双残差 1.5 倍的三策略对比
+
+激活 realman_hrrl 后，在项目根目录执行 `bash tools/train_compare.sh`。HRRL、RFL、RPL 各自从零训练 100 万有效策略步，使用 Both、种子 1、12 个环境和 CUDA。每 20 回合成功至少 13 次升级，至多 8 次降级。配置保存在 `config_1p5_45_60.yaml`。训练过程的固定验证仍使用 15 mm 和 0.10 rad。
+
+各方法模型保存在 `runs/v1_1p5_45_60/<方法>/both/seed_0001/checkpoints/`。脚本自动跳过有 final.pt 的方法。训练全部结束后，以 HRRL 最终检查点中 12 个环境的位置和姿态标准差分别求均值，固定生成 1800 个相同案例比较 Baseline 和三个 final.pt。结果、测试配置和曲线保存在 `results/v1_1p5_45_60/`。单独重做评估可执行以下命令。
+
+```bash
+HRRL_CONFIG=config_1p5_45_60.yaml python -u -m tools.compare_curriculum \
+    --runs runs/v1_1p5_45_60 --out results/v1_1p5_45_60 --episodes 1800
+```

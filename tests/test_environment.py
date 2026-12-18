@@ -90,3 +90,40 @@ def test_all_scenarios_and_effort_feedback():
                 assert e.observation().shape == (12,)
         e.recover()
         assert not np.any(e.r.dq) and not np.any(e.r.dtau)
+
+
+def test_sustained_drop(monkeypatch):
+    from controllers.state_machine import FSM
+    from settings import TASK
+
+    cfg = TASK["search"]
+    monkeypatch.setitem(cfg, "entry_step", 0.0008)
+    monkeypatch.setitem(cfg, "entry_ticks", 3)
+    sm = FSM()
+    sm.switch("search")
+    sm.contact = np.zeros(3)
+
+    # 慢速滑坡、短促下沉后停住都不应触发。连续三次明显下沉才转正。
+    for mm in [0.5, 1, 1.5, 2, 3, 4, 4, 5, 6]:
+        sm.update(np.array([0., 0., -mm / 1000]), np.eye(3), np.zeros(6))
+        assert sm.name == "search"
+    sm.update(np.array([0., 0., -0.007]), np.eye(3), np.zeros(6))
+    assert sm.name == "align"
+
+
+def test_sustained_drop_support(monkeypatch):
+    from controllers.state_machine import FSM
+    from settings import TASK
+
+    cfg = TASK["search"]
+    monkeypatch.setitem(cfg, "entry_step", 0.0008)
+    monkeypatch.setitem(cfg, "entry_ticks", 3)
+    monkeypatch.setitem(cfg, "entry_max_force", 2.0)
+    sm = FSM()
+    sm.switch("search")
+    sm.contact = np.zeros(3)
+    # 斜面上仍有支撑，或低载期间支撑恢复，不能累积满三个周期。
+    for i, fz in enumerate([5, 5, 5, 1, 1, 2, 1, 1, 1], 1):
+        force = np.array([0, 0, fz, 0, 0, 0])
+        sm.update(np.array([0, 0, -i / 1000]), np.eye(3), force)
+        assert sm.name == ("search" if i < 9 else "align")

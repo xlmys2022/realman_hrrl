@@ -59,12 +59,16 @@ def run(job):
 
 
 @torch.no_grad()
-def evaluate(policy, mode, scenario, episodes, seed=EVAL["seed"], n=EVAL["envs"], record=None):
+def evaluate(policy, mode, scenario, episodes, seed=EVAL["seed"], n=EVAL["envs"], record=None, *, sigma=None):
     """每种方法按同一顺序评估完全相同的孔位姿样本。"""
     device = "cpu" if policy is None else policy.log_std.device
     envs = [Insertion(mode, scenario, seed) for _ in range(min(n, episodes))]
     rng = np.random.default_rng(seed)
-    poses = [envs[0].course.sample(rng) for _ in range(episodes)]
+    # 可选的统一测试难度只用于生成孔位，控制和策略无法读取。
+    sampler = envs[0].course
+    if sigma is not None:
+        sampler.sigma = np.asarray(sigma, dtype=float)
+    poses = [sampler.sample(rng) for _ in range(episodes)]
     cases = list(range(len(envs)))
     for i, e in enumerate(envs):
         e.reset(poses[i])

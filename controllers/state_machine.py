@@ -25,6 +25,8 @@ class FSM:
         self.touch_count = 0
         self.lateral = 0.0
         self.blocked = 0
+        self.sunk_ticks = 0
+        self.last_drop = 0.0
 
     def switch(self, name):
         self.name = name
@@ -55,9 +57,18 @@ class FSM:
                 limit = cfg["lateral_limit"]
                 self.lateral = np.clip(self.lateral - cfg["lateral_gain"] * moment, -limit, limit)
             self.blocked = self.blocked + 1 if f[0] < -cfg["block_force"] else 0
-            if self.blocked >= cfg["block_ticks"] or (
-                drop > cfg["drop"] and f[0] < -cfg["edge_force"]
-            ):
+            # 沿斜面滑动也会累积高度差，要求连续几个周期都有明显下沉。
+            # 仅使用反馈位移，即使侧向阻挡力很小也能转正。
+            sunk = False
+            if "entry_step" in cfg:
+                falling = drop - self.last_drop > cfg["entry_step"]
+                # 贴着斜面滑动也会下沉。V4 只在基座 Z 向支撑力同时较小时计数。
+                light_contact = abs(f[2]) < cfg.get("entry_max_force", np.inf)
+                self.sunk_ticks = self.sunk_ticks + 1 if falling and light_contact else 0
+                self.last_drop = drop
+                sunk = drop > cfg["drop"] and self.sunk_ticks >= cfg["entry_ticks"]
+            edge = drop > cfg["drop"] and f[0] < -cfg["edge_force"]
+            if self.blocked >= cfg["block_ticks"] or edge or sunk:
                 self.edge = p.copy()
                 self.switch("align")
             elif self.ticks >= cfg["timeout_ticks"]:
@@ -86,12 +97,12 @@ class FSM:
         elif self.name == "search":
             r.goal[:] = self.contact + [min(cfg["speed"] * t, cfg["travel"]), self.lateral, 0]
             if t > cfg["reverse_after"]:
-                # 未触及对侧孔唇时回扫，沿 y 往复拓宽搜索区域。
-                u = t - cfg["reverse_after"]
-                r.goal[:2] += [
-                    -cfg["reverse_speed"] * u,
-                    cfg["sweep_amplitude"] * np.sin(cfg["sweep_omega"] * u),
-                ]
+                r.goal[0] -= cfg["reverse_speed"] * (t - cfg["reverse_after"])
+            # 先直扫名义孔位，再叠加横向正弦扫动。X 换向时 Y 相位连续。
+            # 旧配置没有 sweep_start，仍从回扫时刻开始摆动。
+            u = t - cfg.get("sweep_start", cfg["reverse_after"])
+            if u > 0:
+                r.goal[1] += cfg["sweep_amplitude"] * np.sin(cfg["sweep_omega"] * u)
             r.wrench[2] = -cfg["down_force"]
         elif self.name == "align":
             r.goal[:] = self.edge
