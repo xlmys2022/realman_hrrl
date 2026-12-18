@@ -1,32 +1,31 @@
-"""固定难度、成对测试。网络只看 observation()，真值用于结束后的几何诊断。"""
+"""按同一批孔位姿比较四种控制方法，训练验证也使用此评估函数。"""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import csv
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
 import numpy as np
 import torch
-from env import Insertion, NOMINAL, TABLE
-from settings import EVAL, TRAIN, SUBSTEPS, PERIOD, CONFIG
-from controllers.residual import DIMS
+
+from controller import DIMS, NOMINAL, PERIOD, ROOT, SUBSTEPS
+from env import EVAL, Insertion, evaluation_poses
 from policy import Policy
 
 
-def load_policy(path):
-    ck = torch.load(path, weights_only=True, map_location="cpu")
-    if ck.get("settings", CONFIG) != CONFIG:
-        import warnings
-
-        warnings.warn("当前 YAML 与训练时不同，按当前配置评估")
-    mode = ck["config"]["mode"]
-    policy = Policy(DIMS[mode])
-    policy.load_state_dict(ck["policy"])
-    policy.eval()
-    return policy, mode, ck["config"]["scenario"]
+def load_policy(mode, models):
+    if mode == "baseline":
+        return None
+    ck = torch.load(models / f"{mode}.pt", weights_only=True, map_location="cpu")
+    if ck["mode"] != mode:
+        raise ValueError(f"模型与方法 {mode} 不符")
+    net = Policy(DIMS[mode])
+    net.load_state_dict(ck["policy"])
+    return net.eval()
 
 
-def summarize(e, case):
+def episode_result(e, case):
     # 孔系下的轴向深度、横向误差和倾角仅写入评估结果。
     relative = e.rotation.T @ (e.p - e.hole)
     axis = e.rotation[:, 2]
@@ -53,90 +52,88 @@ def summarize(e, case):
     )
 
 
-def run(job):
-    e, action = job
-    e.tick(action)
-
-
 @torch.no_grad()
-def evaluate(policy, mode, scenario, episodes, seed=EVAL["seed"], n=EVAL["envs"], record=None, *, sigma=None):
-    """每种方法按同一顺序评估完全相同的孔位姿样本。"""
-    device = "cpu" if policy is None else policy.log_std.device
-    envs = [Insertion(mode, scenario, seed) for _ in range(min(n, episodes))]
-    rng = np.random.default_rng(seed)
-    # 可选的统一测试难度只用于生成孔位，控制和策略无法读取。
-    sampler = envs[0].course
-    if sigma is not None:
-        sampler.sigma = np.asarray(sigma, dtype=float)
-    poses = [sampler.sample(rng) for _ in range(episodes)]
-    cases = list(range(len(envs)))
-    for i, e in enumerate(envs):
-        e.reset(poses[i])
-    if policy is not None:
-        h, c = policy.zeros(len(envs))
-    cursor = len(envs)
-    rows = []
+def evaluate(mode, net, poses, n=EVAL["envs"]):
+    n = min(n, len(poses))
+    envs = [Insertion(mode) for _ in range(n)]
+    cases = list(range(n))
+    for i, env in enumerate(envs):
+        env.reset(poses[i])
+    if net is not None:
+        h, c = net.zeros(n)
+    cursor = n
+    rows = [None] * len(poses)
     with ThreadPoolExecutor(n) as pool:
-        while len(rows) < episodes:
-            ids = [i for i, e in enumerate(envs) if not e.reason]
+        while ids := [i for i, e in enumerate(envs) if not e.reason]:
             active = [i for i in ids if envs[i].active]
-            actions = {}
-            if active and policy is not None:
-                x = np.stack([envs[i].observation() for i in active])
-                mean, _, state = policy(
-                    torch.as_tensor(x[None], device=device), (h[:, active], c[:, active])
-                )
-                h[:, active], c[:, active] = state
-                actions = dict(zip(active, mean[0].tanh().cpu().numpy()))
-            # 保留按正式批大小推理的动作。单独重算一个样本可能因浮点舍入而改变接触轨迹。
-            if record is not None:
-                for i, a in actions.items():
-                    record.setdefault(str(cases[i]), []).append(a.copy())
-            list(pool.map(run, [(envs[i], actions.get(i)) for i in ids]))
-            for i in ids:
+            actions = net.predict(envs, active, h, c) if active and net is not None else {}
+            rewards = pool.map(Insertion.tick, (envs[i] for i in ids), (actions.get(i) for i in ids))
+            for i, _ in zip(ids, rewards):
                 e = envs[i]
-                if e.reason:
-                    rows.append(summarize(e, cases[i]))
-                    e.recover()
-                    if cursor < episodes:
-                        cases[i] = cursor
-                        e.reset(poses[cursor])
-                        cursor += 1
-                        if policy is not None:
-                            h[:, i] = 0
-                            c[:, i] = 0
-    return sorted(rows, key=lambda x: x["case"])
+                if not e.reason:
+                    continue
+                rows[cases[i]] = episode_result(e, cases[i])
+                e.recover()
+                if cursor < len(poses):
+                    cases[i] = cursor
+                    e.reset(poses[cursor])
+                    cursor += 1
+                    if net is not None:
+                        h[:, i] = c[:, i] = 0
+    return rows
 
 
-def write_rows(path, rows, append=False):
-    if not rows:
-        return
-    path = Path(path)
+def summary(mode, rows, success, baseline):
+    n, rate = len(rows), success.mean()
+    # 95% Wilson 区间。配对增益和损失均相对同一案例的 Baseline。
+    z = 1.96
+    center = (rate + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * np.sqrt(rate * (1 - rate) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    counts = Counter(r["reason"] for r in rows)
+    times = [r["ticks"] for r in rows if r["success"]]
+    return dict(
+        mode=mode,
+        episodes=n,
+        success=int(success.sum()),
+        rate=rate,
+        lo=center - half,
+        hi=center + half,
+        search_timeout=counts["search_timeout"],
+        insert_timeout=counts["insert_timeout"],
+        other_failure=n - success.sum() - counts["search_timeout"] - counts["insert_timeout"],
+        gained=np.count_nonzero(success > baseline),
+        lost=np.count_nonzero(success < baseline),
+        peak_force_p95=np.percentile([r["peak_force_N"] for r in rows], 95),
+        success_time_s=np.mean(times) * PERIOD if times else None,
+    )
+
+
+def write_rows(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a" if append else "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=rows[0])
-        if f.tell() == 0:
-            writer.writeheader()
+    with path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0], lineterminator="\n")
+        writer.writeheader()
         writer.writerows(rows)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint")
-    parser.add_argument("--scenario", choices=TABLE)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--models", type=Path, default=ROOT / "models")
+    parser.add_argument("--out", type=Path, default=ROOT / "output/results")
     parser.add_argument("--episodes", type=int, default=EVAL["episodes"])
-    parser.add_argument("--seed", type=int, default=EVAL["seed"])
-    parser.add_argument("--out")
     args = parser.parse_args()
+    if args.episodes < 1:
+        parser.error("回合数必须为正")
     torch.set_num_threads(1)
-    policy, mode, default = (
-        load_policy(args.checkpoint) if args.checkpoint else (None, "baseline", TRAIN["scenario"])
-    )
-    scenario = args.scenario or default
-    actions = {}
-    rows = evaluate(policy, mode, scenario, args.episodes, args.seed, record=actions)
-    write_rows(args.out or f"results/{mode}_{scenario}.csv", rows)
-    if actions:
-        path = Path(args.out or f"results/{mode}_{scenario}.csv")
-        np.savez_compressed(path.with_suffix(".npz"), **actions)
-    print(mode, scenario, Counter(r["reason"] for r in rows))
+    poses = evaluation_poses(args.episodes)
+    totals = []
+    policies = {mode: load_policy(mode, args.models) for mode in DIMS}
+    for mode, net in policies.items():
+        rows = evaluate(mode, net, poses)
+        success = np.array([r["success"] for r in rows])
+        if mode == "baseline":
+            baseline = success
+        totals.append(summary(mode, rows, success, baseline))
+        write_rows(args.out / f"{mode}.csv", rows)
+        print(f"{mode.upper()}  {success.sum()}/{len(rows)}  {success.mean():.2%}", flush=True)
+    write_rows(args.out / "summary.csv", totals)

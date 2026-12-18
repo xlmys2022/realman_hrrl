@@ -1,7 +1,0 @@
-FK(m), R, Jacobian, gravity(Nm) max errors [4.46481563e-16 1.99936495e-15 7.64311896e-07 4.04890921e-15]
-..FT static max absolute error 6.661338147750939e-14
-..tracking m/rad 1.3948472258136938e-05 0.00014807867558365526
-plane load mean N 5.000063776030804
-.nominal peak penetration (mm) 0.03349897821148142 stages {'approach': 15, 'touch': 14, 'search': 27, 'align': 18, 'insert': 26}
-.
-6 passed in 0.47s

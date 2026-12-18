@@ -1,248 +1,260 @@
-"""同一回合的交互回放、CSV 和带控制曲线的 MuJoCo 双视角视频。"""
+"""绘制课程报告图表，交互回放或导出双视角视频。"""
 
 import argparse
+import copy
 import time
+from contextlib import closing
 from pathlib import Path
-import numpy as np
+
 import mujoco as mj
+import numpy as np
 import torch
-from PIL import Image, ImageDraw, ImageFont
-from matplotlib import get_data_path
-from env import Insertion, TABLE
-from settings import EVAL, PERIOD, TRAIN
-from evaluate import load_policy, write_rows, summarize
 
-INK = "#102638"
-MUTED = "#456176"
-TEAL = "#047871"
-ORANGE = "#bd5708"
+from controller import DIMS, PERIOD, ROOT
+from env import EVAL, Insertion, evaluation_poses
+from evaluate import load_policy
+
+COLORS = {"baseline": "#627687", "rpl": "#2366b1", "rfl": "#c4631b", "hrrl": "#00816e"}
 
 
-def font(size, bold=False):
-    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
-    return ImageFont.truetype(str(Path(get_data_path()) / "fonts/ttf" / name), size)
+def plot(results, out):
+    import matplotlib
 
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
 
-def sample(e, stage):
-    r = e.r
-    row = dict(
-        t=e.r.data.time,
-        stage=stage,
-        reason=e.reason or "running",
-        depth_mm=summarize(e, 0)["depth_mm"],
+    out.mkdir(parents=True, exist_ok=True)
+    plt.rcParams.update(
+        {
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "axes.axisbelow": True,
+            "grid.color": "#e4eaed",
+            "axes.titleweight": "bold",
+            "legend.frameon": False,
+            "figure.constrained_layout.use": True,
+            "savefig.dpi": 160,
+        }
     )
-    # 以下是真值诊断和传感器日志，全部在调用策略之后记录。
-    for label, values in [
-        ("tcp", e.p),
-        ("wrench", r.force),
-        ("effort", r.measured),
-        ("base", r.base),
-        ("delta_tau", r.dtau),
-        ("delta_q", r.dq),
-        ("stiffness", r.actual_k),
-        ("adaptive", r.ff),
-    ]:
-        row.update({label + str(i): float(v) for i, v in enumerate(values)})
-    return row
-
-
-class Replay:
-    def __init__(self, e):
-        # 为了剖视仅修改渲染副本的颜色和显示组，动力学、接触和策略均保持原样。
-        import copy
-
-        self.m = copy.copy(e.r.m)
-        self.m.geom_size[self.m.geom_type == mj.mjtGeom.mjGEOM_PLANE, :2] = 10
-        self.opt = mj.MjvOption()
-        self.opt.geomgroup[3] = 0
-        self.renderer = mj.Renderer(self.m, 336, 592)
-        self.sectors = np.flatnonzero(self.m.geom_bodyid == self.m.body("hole").id)
-        self.regular = font(17)
-        self.title = font(26, True)
-        self.small = font(15)
-        self.bold = font(17, True)
-
-    def camera(self, e, detail):
-        n = len(self.sectors)
-        angles = 2 * np.pi * np.arange(n) / n
-        self.m.geom_rgba[self.sectors, 3] = 1.0
-        if detail:
-            self.m.geom_rgba[self.sectors[np.cos(angles - (-1.17)) > -0.06], 3] = 0.0
-        v = self.renderer
-        v.update_scene(e.r.data, camera="detail" if detail else "overview", scene_option=self.opt)
-        # 仅供展示的夹具支座，孔下方留空；整体与孔同步旋转。
-        for side in (-1, 1):
-            center = e.hole + e.rotation @ np.array([0.061 * side, 0, -0.15])
-            mj.mjv_initGeom(
-                v.scene.geoms[v.scene.ngeom],
-                mj.mjtGeom.mjGEOM_BOX,
-                np.array([0.018, 0.038, 0.08]),
-                center,
-                e.rotation.ravel(),
-                np.array([0.23, 0.31, 0.39, 1], dtype=np.float32),
-            )
-            v.scene.ngeom += 1
-        return Image.fromarray(v.render())
-
-    def frame(self, e, rows, case):
-        row = rows[-1]
-        im = Image.new("RGB", (1280, 720), "#f4f7f9")
-        d = ImageDraw.Draw(im)
-        d.rectangle((0, 0, 1280, 72), fill=INK)
-        d.text(
-            (36, 18),
-            f"RML63II     /     {e.mode.upper()}     /     {e.course.sigma[0]*1000:.0f} mm   {e.course.sigma[1]:.2f} rad",
-            font=self.title,
-            fill="white",
+    curves = {m: results / f"{m}_train.csv" for m in DIMS if (results / f"{m}_train.csv").exists()}
+    if curves:
+        learning, ax = plt.subplots(figsize=(9, 4))
+        course, grid = plt.subplots(
+            2, len(curves), figsize=(4.5 * len(curves), 6), sharex=True, sharey="row", squeeze=False
         )
-        d.text(
-            (1240, 24),
-            f'CASE {case:03d}     |     {row["t"]:.3f} s     |     0.5x',
-            font=self.bold,
-            anchor="ra",
-            fill="white",
-        )
-        for x, detail, text in [
-            (36, False, "01    Arm and fixture"),
-            (652, True, "02    Cutaway view"),
+        ppo, losses = plt.subplots(2, 3, figsize=(13, 7), sharex=True)
+        for i, (mode, path) in enumerate(curves.items()):
+            tr = np.genfromtxt(path, delimiter=",", names=True, ndmin=1)
+            x, color = tr["step"] / 1000, COLORS[mode]
+            marker = "o" if len(x) == 1 else None
+            # 最近十次更新按完整回合数加权。
+            count = tr["episodes"]
+            wins = np.convolve(tr["success"] * count, np.ones(10))[: len(x)]
+            total = np.convolve(count, np.ones(10))[: len(x)]
+            ax.plot(x, wins / np.maximum(1, total), color=color, marker=marker, label=mode.upper())
+            for j, (key, title, scale) in enumerate(
+                [("sigma_p", "Position SD (mm)", 1000), ("sigma_r", "Tilt SD (rad)", 1)]
+            ):
+                panel = grid[j, i]
+                for name in tr.dtype.names:
+                    if name.startswith(key + "_"):
+                        panel.step(x, tr[name] * scale, where="post", color=color, alpha=0.22, lw=0.9)
+                panel.plot(x, tr[key] * scale, color=color, marker=marker, lw=2.2)
+                panel.set_title(f"{mode.upper()}   /   {title}", loc="left")
+                panel.set_ylim(bottom=0)
+            for panel, (key, title) in zip(
+                losses.flat,
+                [
+                    ("policy_loss", "Policy loss"),
+                    ("value_loss", "Value MSE"),
+                    ("entropy", "Gaussian entropy"),
+                    ("approx_kl", "Approximate KL"),
+                    ("clip_fraction", "Clip fraction"),
+                    ("std", "Mean Gaussian SD"),
+                ],
+            ):
+                panel.plot(x, tr[key], color=color, marker=marker, lw=1.2, label=mode.upper())
+                panel.set_title(title, loc="left")
+
+        ax.set_title("Training success over the last 10 updates", loc="left")
+        ax.set_ylim(bottom=0)
+        ax.yaxis.set_major_formatter(PercentFormatter(1))
+        ax.legend(ncol=len(curves))
+        losses[0, 0].legend()
+        course.suptitle("Adaptive curriculum by environment and mean", weight="bold")
+        for fig, name in [(learning, "learning"), (course, "curriculum"), (ppo, "ppo")]:
+            fig.supxlabel("Effective policy steps (thousands)")
+            fig.savefig(out / f"{name}.png")
+            plt.close(fig)
+
+    summary = results / "summary.csv"
+    if summary.exists():
+        data = np.genfromtxt(summary, names=True, delimiter=",", dtype=None, encoding="utf8")
+        labels = [m.upper() for m in data["mode"]]
+        fig, (a, b) = plt.subplots(1, 2, figsize=(12, 5))
+        rates = data["rate"]
+        errors = np.maximum(0, [rates - data["lo"], data["hi"] - rates])
+        a.bar(labels, rates, color=[COLORS[m] for m in data["mode"]], yerr=errors, capsize=5)
+        for i, row in enumerate(data):
+            a.text(i, row["hi"] + 0.012, f'{row["rate"]:.1%}', ha="center", weight="bold")
+        a.set_ylim(0, max(data["hi"]) * 1.15 + 0.03)
+        a.yaxis.set_major_formatter(PercentFormatter(1))
+        a.set_title("Success rate with 95% Wilson interval", loc="left")
+        left = np.zeros(len(data))
+        for key, label, color in [
+            ("success", "Success", "#00816e"),
+            ("search_timeout", "Search timeout", "#657f9e"),
+            ("insert_timeout", "Insertion timeout", "#d98733"),
+            ("other_failure", "Other", "#b14b5f"),
         ]:
-            im.paste(self.camera(e, detail), (x, 90))
-            d.rectangle((x, 90, x + 210, 124), fill=INK)
-            d.text((x + 10, 97), text, font=self.regular, fill="white")
-        steps = ["approach", "touch", "search", "align", "insert"]
-        for i, label in enumerate(steps):
-            x = 36 + 244 * i
-            selected = row["stage"] == label
-            color = TEAL if selected else "#dce5eb"
-            if e.reason and selected:
-                label = e.reason
-                color = TEAL if label == "success" else ORANGE
-            d.rectangle((x, 442, x + 230, 484), fill=color)
-            d.text(
-                (x + 115, 463),
-                label.replace("_", " ").upper(),
-                font=self.bold,
-                fill="white" if selected else MUTED,
-                anchor="mm",
+            bars = b.barh(labels, data[key], left=left, color=color, label=label, height=0.6)
+            b.bar_label(
+                bars,
+                labels=[str(int(n)) if n >= data["episodes"][0] * 0.05 else "" for n in data[key]],
+                label_type="center",
+                color="white",
             )
-        for x, key, title, lo, hi, color in [
-            (36, "wrench2", "Tool force Z  /  N", -24, 8, ORANGE),
-            (652, "depth_mm", "Depth along hole axis  /  mm", -40, 70, TEAL),
-        ]:
-            d.text((x, 503), title, font=self.bold, fill=INK)
-            d.text((x + 588, 500), f"{row[key]:.2f}", font=self.title, anchor="ra", fill=color)
-
-            def y(v):
-                return int(650 - 105 * np.clip((v - lo) / (hi - lo), 0, 1))
-
-            for value in [lo, 0, hi]:
-                d.line((x + 42, y(value), x + 592, y(value)), fill="#b7c8d3")
-                d.text((x + 36, y(value)), str(value), font=self.small, fill=MUTED, anchor="rm")
-            pts = [(int(x + 42 + 550 * r["t"] / 6.5), y(r[key])) for r in rows]
-            if len(pts) > 1:
-                d.line(pts, fill=color, width=3)
-            xx, yy = pts[-1]
-            d.ellipse((xx - 4, yy - 4, xx + 4, yy + 4), fill=color)
-            d.text((x + 42, 664), "0 s", font=self.small, fill=MUTED)
-            d.text((x + 592, 664), "6.5 s", font=self.small, anchor="ra", fill=MUTED)
-        return im
-
-    def close(self):
-        self.renderer.close()
+            left += data[key]
+        b.invert_yaxis()
+        b.set_title(f'Outcomes for {data["episodes"][0]} matched poses', loc="left")
+        b.legend(ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.08))
+        fig.savefig(out / "comparison.png")
+        plt.close(fig)
+    elif not curves:
+        raise FileNotFoundError(f"{results} 中没有训练曲线或评估汇总")
 
 
 @torch.no_grad()
-def replay(checkpoint, scenario, seed, case, output, live=False, actions=None):
+def simulate(env, net):
+    if net is not None:
+        h, c = net.zeros(1)
+    while not env.reason:
+        action = None
+        if net is not None and env.active:
+            action = net.predict([env], [0], h, c)[0]
+        stage = env.fsm.name
+        env.tick(action)
+        yield env.reason or stage
+
+
+def video(env, net, case, output):
+    import imageio_ffmpeg as ff
+    from PIL import Image, ImageDraw, ImageFont
+    from matplotlib import get_data_path
+
+    # 剖视图仅调整渲染副本的可见性，物理模型保持不变。
+    model = copy.copy(env.r.m)
+    model.camera("overview").fovy[0] = 29
+    model.geom_size[model.geom_type == mj.mjtGeom.mjGEOM_PLANE, :2] = 10
+    sectors = np.flatnonzero(model.geom_bodyid == model.body("hole").id)
+    angles = 2 * np.pi * np.arange(len(sectors)) / len(sectors)
+    front = sectors[np.cos(angles + 1.17) > -0.06]
+    opt = mj.MjvOption()
+    opt.geomgroup[3] = 0
+    font = ImageFont.truetype(str(Path(get_data_path()) / "fonts/ttf/DejaVuSans-Bold.ttf"), 21)
+    small = font.font_variant(size=15)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    stream = ff.write_frames(str(output), (1280, 720), fps=0.5 / PERIOD, codec="libx264", quality=8)
+    traces = [[], []]
+    with mj.Renderer(model, 336, 592) as renderer, closing(stream):
+        stream.send(None)
+        for stage in simulate(env, net):
+            im = Image.new("RGB", (1280, 720), "#f4f7f9")
+            draw = ImageDraw.Draw(im)
+            draw.rectangle((0, 0, 1280, 72), fill="#102638")
+            draw.text(
+                (36, 22),
+                f"RML63II    /    {env.r.mode.upper()}    /    CASE {case:04d}",
+                font=font,
+                fill="white",
+            )
+            draw.text(
+                (1244, 22),
+                f"{stage.upper()}     {env.r.data.time:.3f} s     0.5x",
+                anchor="ra",
+                font=font,
+                fill="white",
+            )
+            for x, camera in [(36, "overview"), (652, "detail")]:
+                model.geom_rgba[front, 3] = 0.0 if camera == "detail" else 1.0
+                renderer.update_scene(env.r.data, camera=camera, scene_option=opt)
+                # 夹具支座仅在渲染场景中显示。
+                scene = renderer.scene
+                for side in (-1, 1):
+                    center = env.hole + env.rotation @ [0.061 * side, 0, -0.15]
+                    mj.mjv_initGeom(
+                        scene.geoms[scene.ngeom],
+                        mj.mjtGeom.mjGEOM_BOX,
+                        np.array([0.018, 0.038, 0.08]),
+                        center,
+                        env.rotation.ravel(),
+                        np.array([0.23, 0.31, 0.39, 1], dtype=np.float32),
+                    )
+                    scene.ngeom += 1
+                im.paste(Image.fromarray(renderer.render()), (x, 94))
+            depth = -1000 * (env.p - env.hole) @ env.rotation[:, 2]
+            for x, points, title, value, lo, hi, color in [
+                (36, traces[0], "Tool force Z (N)", env.r.force[2], -30, 10, "#b55212"),
+                (652, traces[1], "Insertion depth (mm)", depth, -40, 80, "#00766a"),
+            ]:
+                draw.text((x, 460), title, font=font, fill="#102638")
+                draw.text((x + 592, 460), f"{value:.2f}", anchor="ra", font=font, fill=color)
+
+                def y(v):
+                    return 655 - int(140 * np.clip((v - lo) / (hi - lo), 0, 1))
+
+                for tick in (lo, 0, hi):
+                    draw.text((x + 34, y(tick)), str(tick), font=small, fill="#52677a", anchor="rm")
+                    draw.line((x + 42, y(tick), x + 592, y(tick)), fill="#b7c8d3")
+                for second in range(7):
+                    draw.text(
+                        (x + 42 + second * 82, 680), f"{second} s", font=small, fill="#52677a", anchor="mm"
+                    )
+                points.append((x + 42 + int(82 * env.r.data.time), y(value)))
+                if len(points) > 1:
+                    draw.line(points, fill=color, width=3)
+            stream.send(np.asarray(im))
+        for _ in range(18):
+            stream.send(np.asarray(im))
+
+
+def replay(args):
     torch.set_num_threads(1)
-    net, mode, default = (
-        load_policy(checkpoint) if checkpoint else (None, "baseline", TRAIN["scenario"])
-    )
-    e = Insertion(mode, scenario or default, seed)
-    for _ in range(case + 1):
-        pose = e.course.sample(e.rng)
-    e.reset(pose)
-    if net:
-        hidden = net.zeros(1)
-    recorded = None
-    if actions:
-        with np.load(actions, allow_pickle=False) as archive:
-            recorded = archive.get(str(case), np.empty((0, 0)))
-    rows = []
-    if live:
+    net = load_policy(args.mode, args.models)
+    env = Insertion(args.mode)
+    env.reset(evaluation_poses(args.case + 1)[-1])
+    if args.output:
+        video(env, net, args.case, args.output)
+    else:
         from mujoco import viewer
 
-        window = viewer.launch_passive(e.r.m, e.r.data)
-        window.cam.lookat[:] = [0.32, 0, 0.32]
-        window.cam.distance = 1.35
-        window.cam.azimuth = 125
-    if output:
-        import imageio_ffmpeg as ff
-
-        out = Path(output)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        render = Replay(e)
-        video = ff.write_frames(
-            str(out),
-            (1280, 720),
-            fps=0.5 / PERIOD,
-            codec="libx264",
-            quality=8,
-            output_params=["-movflags", "+faststart"],
-        )
-        video.send(None)
-    try:
-        while not e.reason:
+        with viewer.launch_passive(env.r.m, env.r.data) as window:
+            window.cam.lookat[:] = [0.32, 0, 0.32]
+            window.cam.distance = 1.35
+            window.cam.azimuth = 125
             start = time.monotonic()
-            action = None
-            if e.active and recorded is not None:
-                action = recorded[e.count]
-            elif e.active and net:
-                x = torch.from_numpy(e.observation())[None, None]
-                mean, _, hidden = net(x, hidden)
-                action = mean[0, 0].tanh().numpy()
-            stage = e.fsm.name
-            e.tick(action)
-            rows.append(sample(e, stage))
-            if output:
-                im = render.frame(e, rows, case)
-                video.send(np.ascontiguousarray(im))
-                if len(rows) == 45 or (stage == "insert" and e.stage_ticks["insert"] == 14):
-                    im.save(out.with_suffix(".png"))
-                if e.reason:
-                    for _ in range(18):
-                        video.send(np.ascontiguousarray(im))
-            if live:
+            for _ in simulate(env, net):
                 if not window.is_running():
-                    break
+                    return
                 window.sync()
-                time.sleep(max(0, PERIOD - (time.monotonic() - start)))
-    finally:
-        if output:
-            video.close()
-            render.close()
-            write_rows(out.with_suffix(".csv"), rows)
-        if live:
-            window.close()
-    if recorded is not None:
-        assert e.count == len(recorded), "回放与原评估不符，请核对场景和 seed"
-    print(mode, summarize(e, case))
+                time.sleep(max(0, start + env.r.data.time - time.monotonic()))
+    print(args.mode, args.case, env.reason, f"{env.r.data.time:.3f} s")
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("--checkpoint")
-    p.add_argument("--scenario", choices=TABLE)
-    p.add_argument("--seed", type=int, default=EVAL["seed"])
-    p.add_argument("--case", type=int, default=0)
-    p.add_argument("--output", help="输出 MP4、关键帧和逐周期 CSV")
-    p.add_argument("--actions", help="可选，使用评估导出的 npz 直接回放该次动作")
-    args = p.parse_args()
-    replay(
-        args.checkpoint,
-        args.scenario,
-        args.seed,
-        args.case,
-        args.output,
-        live=not args.output,
-        actions=args.actions,
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plot", action="store_true", help="从 CSV 生成统计图")
+    parser.add_argument("--results", type=Path, default=ROOT / "results")
+    parser.add_argument("--models", type=Path, default=ROOT / "models")
+    parser.add_argument("--mode", choices=DIMS, default="hrrl")
+    parser.add_argument("--case", type=int, default=0)
+    parser.add_argument("--output", type=Path, help="视频文件，或配合 --plot 指定图片目录")
+    args = parser.parse_args()
+    if args.plot:
+        plot(args.results, args.output or ROOT / "output/plots")
+    elif 0 <= args.case < EVAL["episodes"]:
+        replay(args)
+    else:
+        parser.error(f'案例编号应在 0 到 {EVAL["episodes"]-1} 之间')

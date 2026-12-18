@@ -1,12 +1,9 @@
-# Python 3.11, Linux x86_64. 完整环境见 requirements.lock
 mujoco==3.16.0
 numpy==2.0.2
 scipy==1.13.1
 torch==2.14.1
+PyYAML==6.0.3
 matplotlib==3.11.2
 pillow==13.0.0
-tensorboard==2.21.0
 imageio-ffmpeg==0.3.0
 setuptools==80.9.0
-pytest==9.2.0
-PyYAML==6.0.3

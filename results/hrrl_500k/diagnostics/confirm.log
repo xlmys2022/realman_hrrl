@@ -1,2 +1,0 @@
-{'profile': 'original', 'mode': 'hrrl', 'episodes': 300, 'inserted': 79, 'success': 39, 'rate': np.float64(0.13), 'gained': 0, 'lost': 0, 'search_timeout': 218, 'insert_timeout': 40, 'protection': 0, 'peak_p95': 32.3393338723202}
-{'profile': 'larger_residual', 'mode': 'hrrl', 'episodes': 300, 'inserted': 84, 'success': 48, 'rate': np.float64(0.16), 'gained': 13, 'lost': 4, 'search_timeout': 213, 'insert_timeout': 36, 'protection': 0, 'peak_p95': 39.65193633502561}

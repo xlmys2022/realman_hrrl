@@ -1,6 +1,0 @@
-b'NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2'
-hrrl {'case': 1, 'success': 1, 'reason': 'success', 'ticks': 145, 'decisions': 96, 'touch_s': 0.775, 'search_s': 1.0, 'insert_s': 1.4000000000000001, 'peak_force_N': np.float64(26.043739414634594), 'saturated_ratio': np.float64(0.0), 'depth_mm': np.float64(65.86287600200423), 'lateral_mm': np.float64(0.39628629373576657), 'tilt_rad': np.float64(0.011787434254186012), 'dx_mm': np.float64(17.041789999657), 'dy_mm': np.float64(-9.497468779655193), 'nx': np.float64(-0.06961924303184172), 'ny': np.float64(-0.07118664137338492), 'nz': np.float64(0.9950304633978049)}
-hrrl_1.csv identical bytes True
-hrrl_1.png identical bytes False
-RGB mean absolute difference 2.5318287037037036e-06 max 1
-hrrl_1.mp4 identical bytes True

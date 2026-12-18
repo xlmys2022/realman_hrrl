@@ -1,156 +1,73 @@
-"""一个训练种子，独立训练环境课程和独立固定难度验证集。"""
+"""从零训练一种残差策略，仅保存最终模型和训练曲线。"""
 
 import argparse
-import json
-import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import time
+
 import numpy as np
 import torch
-from torch.utils.tensorboard import SummaryWriter
-from policy import Policy
-from ppo import Sampler, update, optimizer_for
-from controllers.residual import DIMS
-from settings import CONFIG, CONFIG_PATH, TRAIN, PPO
+
+from controller import DIMS, ROOT
+from env import evaluation_poses
 from evaluate import evaluate, write_rows
+from policy import PPO, TRAIN, Policy, Sampler, update
 
 
-def save(path, data):
-    tmp = path.with_suffix(".partial")
-    torch.save(data, tmp)
-    os.replace(tmp, path)
-
-
-def train(args):
+def train(mode, steps, device, out):
     torch.set_num_threads(1)
-    device = args.device
-    ck = None
-    if args.resume:
-        ck = torch.load(args.resume, map_location=device, weights_only=True)
-        cfg = ck["config"]
-        if ck.get("settings", CONFIG) != CONFIG:
-            raise ValueError("请先恢复原训练目录的 config.yaml，再执行续训")
-    else:
-        cfg = {
-            k: getattr(args, k)
-            for k in ("mode", "seed", "scenario", "envs", "rollout", "eval_every", "eval_episodes")
-        }
-    mode, scenario, seed = cfg["mode"], cfg["scenario"], cfg["seed"]
-    folder = Path(args.out or f"runs/{mode}/{scenario}/seed_{seed:04d}")
-    if (folder / "train.csv").exists():
-        raise ValueError("请使用空目录。续训用 --resume 和新的 --out，保留原记录。")
-    checkpoints = folder / "checkpoints"
-    checkpoints.mkdir(parents=True, exist_ok=True)
-    (folder / "config.json").write_text(
-        json.dumps(dict(**cfg, device=device, target=args.steps, resume=args.resume), indent=2)
-    )
-    (folder / "config.yaml").write_bytes(CONFIG_PATH.read_bytes())
-    writer = SummaryWriter(str(folder / "tensorboard"))
-    torch.manual_seed(seed)
+    torch.manual_seed(TRAIN["seed"])
     net = Policy(DIMS[mode]).to(device)
-    optim = optimizer_for(net)
-    agent = Sampler(net, mode, scenario, cfg["envs"], seed, device)
-    step, best = 0, -1.0
-    if ck:
-        net.load_state_dict(ck["policy"])
-        optim.load_state_dict(ck["optim"])
-        step, best = ck["step"], ck["best"]
-        agent.restore(ck["sampler"])
-        torch.set_rng_state(ck["rng"].cpu())
-        if device == "cuda" and ck["cuda_rng"] is not None:
-            torch.cuda.set_rng_state(ck["cuda_rng"].cpu())
-        assert args.steps > step
-    else:
-        # 预热按完整回合计数，孤立 Critic 损失，策略均值和标准差不更新。
-        paths, episodes = agent.collect(PPO["warmup_episodes"], warm=True)
-        update(net, optim, paths, device, warm=True)
-        assert len(episodes) == PPO["warmup_episodes"] and not net.actor[-1].weight.any()
-        write_rows(folder / "warmup.csv", episodes)
-    start = time.perf_counter()
-    begin = step
-    while True:
-        if step % cfg["eval_every"] == 0 or step == args.steps or step == begin:
-            net.eval()
-            rows = evaluate(
-                net,
-                mode,
-                scenario,
-                cfg["eval_episodes"],
-                seed=TRAIN["validation_seed"],
-                n=cfg["envs"],
-            )
-            net.train()
-            sr = sum(row["success"] for row in rows) / len(rows)
-            write_rows(
-                folder / "evaluation.csv", [dict(step=step, success=sr, episodes=len(rows))], True
-            )
-            writer.add_scalar("fixed/success", sr, step)
-            print(
-                f"{mode} {step}: validation={sr:.3f}, elapsed={time.perf_counter()-start:.1f}s",
-                flush=True,
-            )
-            data = dict(
-                config=cfg,
-                settings=CONFIG,
+    optimizer = torch.optim.Adam(net.parameters(), lr=PPO["learning_rate"], eps=PPO["adam_eps"])
+    poses = evaluation_poses(TRAIN["eval_episodes"], TRAIN["validation_seed"])
+    interval = TRAIN["eval_every"]
+    curve = []
+    with ThreadPoolExecutor(TRAIN["envs"]) as pool:
+        sampler = Sampler(net, mode, pool)
+        # 预热执行零残差，仅优化价值损失。
+        sequences, _ = sampler.collect(PPO["warmup_episodes"], warm=True)
+        update(net, optimizer, sequences, warm=True)
+        step = 0
+        while True:
+            if step % interval == 0 or step == steps:
+                rows = evaluate(mode, net.eval(), poses, TRAIN["envs"])
+                net.train()
+                rate = np.mean([r["success"] for r in rows])
+                print(f"{mode.upper()}  {step}/{steps}  验证成功率 {rate:.1%}", flush=True)
+                if step == steps:
+                    break
+
+            budget = min(steps - step, PPO["rollout"], interval - step % interval)
+            sequences, episodes = sampler.collect(budget)
+            stats = update(net, optimizer, sequences)
+            step += budget
+            sigma = np.stack([env.sigma for env in sampler.envs])
+            row = dict(
                 step=step,
-                best=max(best, sr),
-                policy=net.state_dict(),
-                optim=optim.state_dict(),
-                sampler=agent.snapshot(),
-                rng=torch.get_rng_state(),
-                cuda_rng=torch.cuda.get_rng_state() if device == "cuda" else None,
+                **stats,
+                episodes=len(episodes),
+                success=np.mean(episodes) if episodes else 0.0,
+                sigma_p=sigma[:, 0].mean(),
+                sigma_r=sigma[:, 1].mean(),
+                std=net.log_std.exp().mean().item(),
             )
-            save(checkpoints / f"step_{step:08d}.pt", data)
-            if sr > best:
-                save(checkpoints / "best.pt", data)
-                best = sr
-            if step == args.steps:
-                save(checkpoints / "final.pt", data)
-                break
-        budget = min(
-            args.steps - step, cfg["rollout"], cfg["eval_every"] - step % cfg["eval_every"]
-        )
-        t = time.perf_counter()
-        samples, episodes = agent.collect(budget)
-        assert sum(map(len, samples)) == budget
-        stats = update(net, optim, samples, device)
-        step += budget
-        sigma = np.stack([e.course.sigma for e in agent.envs])
-        stats.update(
-            episodes=len(episodes),
-            success=float(np.mean([v["success"] for v in episodes])) if episodes else 0.0,
-            sigma_p=sigma[:, 0].mean(),
-            sigma_r=sigma[:, 1].mean(),
-            std=net.log_std.exp().mean().item(),
-            steps_per_sec=budget / (time.perf_counter() - t),
-        )
-        write_rows(folder / "train.csv", [dict(step=step, **stats)], True)
-        write_rows(folder / "episodes.csv", [dict(step=step, **row) for row in episodes], True)
-        write_rows(
-            folder / "curriculum.csv",
-            [dict(step=step, env=i, sigma_p=p, sigma_r=r) for i, (p, r) in enumerate(sigma)],
-            True,
-        )
-        for k, value in stats.items():
-            writer.add_scalar("train/" + k, value, step)
-        writer.flush()
-    agent.pool.shutdown()
-    writer.close()
+            for i, (p, r) in enumerate(sigma):
+                row[f"sigma_p_{i}"], row[f"sigma_r_{i}"] = p, r
+            curve.append(row)
+
+    (out / "models").mkdir(parents=True, exist_ok=True)
+    torch.save(dict(mode=mode, step=steps, policy=net.state_dict()), out / "models" / f"{mode}.pt")
+    write_rows(out / "results" / f"{mode}_train.csv", curve)
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("--mode", choices=["rpl", "rfl", "hrrl"], default=TRAIN["mode"])
-    p.add_argument(
-        "--scenario", choices=["position", "orientation", "both"], default=TRAIN["scenario"]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=["rpl", "rfl", "hrrl"], default="hrrl")
+    parser.add_argument("--steps", type=int, default=TRAIN["steps"])
+    parser.add_argument(
+        "--device", choices=["cpu", "cuda"], default="cuda" if torch.cuda.is_available() else "cpu"
     )
-    p.add_argument("--steps", type=int, default=TRAIN["steps"])
-    p.add_argument("--seed", type=int, default=TRAIN["seed"])
-    p.add_argument("--envs", type=int, default=TRAIN["envs"])
-    p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
-    p.add_argument("--rollout", type=int, default=PPO["rollout"])
-    p.add_argument("--eval-every", type=int, default=TRAIN["eval_every"])
-    p.add_argument("--eval-episodes", type=int, default=TRAIN["eval_episodes"])
-    p.add_argument("--resume")
-    p.add_argument("--out")
-    train(p.parse_args())
+    parser.add_argument("--out", type=Path, default=ROOT / "output")
+    args = parser.parse_args()
+    if args.steps < 1:
+        parser.error("训练步数必须为正")
+    train(args.mode, args.steps, args.device, args.out)

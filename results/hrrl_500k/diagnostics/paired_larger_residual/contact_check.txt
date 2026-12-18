@@ -1,1 +1,0 @@
-hrrl 55 max penetration mm (median, P95, worst) [0.03734462 0.06227907 0.07268504]
